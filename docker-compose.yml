@@ -1,0 +1,26 @@
+services:
+  asterisk:
+    build:
+      context: ./asterisk
+      dockerfile: Dockerfile
+    container_name: blake-asterisk
+    restart: unless-stopped
+    env_file: .env
+    ports:
+      - "${ASTERISK_SIP_PORT:-5060}:5060/udp"
+      - "${ASTERISK_RTP_START:-10000}-${ASTERISK_RTP_END:-10100}:10000-10100/udp"
+    volumes:
+      - ./asterisk/config:/etc/asterisk/custom:ro
+      - ./config/whitelist.txt:/etc/asterisk/whitelist.txt:ro
+
+  bridge:
+    build:
+      context: ./bridge
+      dockerfile: Dockerfile
+    container_name: blake-bridge
+    restart: unless-stopped
+    env_file: .env
+    expose:
+      - "9092"
+    depends_on:
+      - asterisk
