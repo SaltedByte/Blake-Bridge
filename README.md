@@ -1,6 +1,6 @@
 # Blake Bridge
 
-A self-hosted Docker stack that bridges PSTN phone calls into Discord voice channels. Call a phone number, enter a PIN, and you're in the voice chat — no internet required on the caller's end.
+A self-hosted Docker stack that bridges PSTN phone calls into Discord voice channels. Call a phone number, enter a PIN, and you're in the voice chat - no internet required on the caller's end.
 
 Built for a friend stationed on a ship with reliable cell service but no usable internet. Works with any SIP trunk provider, runs on any Docker host.
 
@@ -28,10 +28,10 @@ Your Phone ──PSTN──> VoIP.ms DID ──SIP/RTP──> Asterisk Container
 
 ## Requirements
 
-- **Docker host** — tested on Mac Mini M4 with Docker Desktop. Linux with Docker works too (and avoids some NAT quirks, see [Troubleshooting](#troubleshooting)).
-- **VoIP.ms account** (or any SIP trunk provider) — ~$3-5/month
-- **Discord bot** — free
-- **Router with port forwarding** — UDP ports 5060 and 10000-10100
+- **Docker host** - tested on Mac Mini M4 with Docker Desktop. Linux with Docker works too (and avoids some NAT quirks, see [Troubleshooting](#troubleshooting)).
+- **VoIP.ms account** (or any SIP trunk provider) - ~$3-5/month
+- **Discord bot** - free
+- **Router with port forwarding** - UDP ports 5060 and 10000-10100
 - **Static/reserved LAN IP** for the Docker host
 
 ## Quick Start
@@ -50,7 +50,7 @@ docker compose up -d
 ### 1. VoIP.ms Account
 
 1. Create an account at [voip.ms](https://voip.ms)
-2. Add funds ($15 minimum — lasts months at low usage)
+2. Add funds ($15 minimum - lasts months at low usage)
 3. **Create a Sub Account:**
    - Main menu > Sub Accounts > Create Sub Account
    - Pick a username and password
@@ -78,9 +78,9 @@ You now have:
 ### 2. Discord Bot
 
 1. Go to [Discord Developer Portal](https://discord.com/developers/applications)
-2. Click **New Application** — name it whatever you want (e.g. "Phone Bridge")
+2. Click **New Application** - name it whatever you want (e.g. "Phone Bridge")
 3. Go to the **Bot** tab:
-   - Click **Reset Token** and copy the token — this is `DISCORD_BOT_TOKEN`
+   - Click **Reset Token** and copy the token - this is `DISCORD_BOT_TOKEN`
    - Under **Privileged Gateway Intents**, enable **Server Members Intent**
 4. Go to **OAuth2 > URL Generator:**
    - **Scopes:** `bot`
@@ -107,7 +107,7 @@ Make sure the bot has permission to connect/speak in the voice channel and send 
 | UDP | 5060 | SIP signaling |
 | UDP | 10000-10100 | RTP media (audio) |
 
-3. Note your Docker host's LAN IP — this is `MAC_MINI_LAN_IP`
+3. Note your Docker host's LAN IP - this is `MAC_MINI_LAN_IP`
 
 ### 4. Configure .env
 
@@ -178,9 +178,9 @@ You should see:
 ### 7. Test
 
 1. Call your VoIP.ms DID from a whitelisted number
-2. You'll hear "password" — enter your PIN followed by `#`
-3. You'll hear a beep — the bot joins Discord and audio flows both ways
-4. Hang up to disconnect — the bot leaves the voice channel
+2. You'll hear "password" - enter your PIN followed by `#`
+3. You'll hear a beep - the bot joins Discord and audio flows both ways
+4. Hang up to disconnect - the bot leaves the voice channel
 
 ## Architecture
 
@@ -188,8 +188,8 @@ Two Docker containers managed by `docker compose`:
 
 | Container | Role |
 |-----------|------|
-| `blake-asterisk` | Asterisk 20 PBX — SIP trunk, IVR, caller ID auth, PIN entry, AudioSocket handoff |
-| `blake-bridge` | Node.js/TypeScript — AudioSocket server, Discord voice bot, audio transcoding |
+| `blake-asterisk` | Asterisk 20 PBX - SIP trunk, IVR, caller ID auth, PIN entry, AudioSocket handoff |
+| `blake-bridge` | Node.js/TypeScript - AudioSocket server, Discord voice bot, audio transcoding |
 
 ### Audio Pipeline
 
@@ -201,7 +201,7 @@ Discord voice → Opus decode → 48kHz stereo PCM
   → Bridge: downsample to 8kHz mono → AudioSocket TCP → Asterisk → G.711 → Phone
 ```
 
-Audio quality is PSTN-grade (8kHz narrowband) — the caller sounds like a phone call to Discord users. Discord audio sent to the phone is downsampled but perfectly intelligible for voice chat.
+Audio quality is PSTN-grade (8kHz narrowband) - the caller sounds like a phone call to Discord users. Discord audio sent to the phone is downsampled but perfectly intelligible for voice chat.
 
 ## Project Structure
 
@@ -237,11 +237,11 @@ blake-bridge/
 
 ## Security
 
-- **Caller ID whitelist** — unknown numbers are immediately rejected with no indication a bridge exists
-- **PIN authentication** — 3 attempts max, then hangup
-- **SIP endpoint identification** — Asterisk only accepts SIP traffic from your VoIP.ms server IP
-- **Discord bot** — minimal permissions (Connect, Speak, Send Messages)
-- **No exposed ports** for the bridge container — it only makes outbound connections to Discord
+- **Caller ID whitelist** - unknown numbers are immediately rejected with no indication a bridge exists
+- **PIN authentication** - 3 attempts max, then hangup
+- **SIP endpoint identification** - Asterisk only accepts SIP traffic from your VoIP.ms server IP
+- **Discord bot** - minimal permissions (Connect, Speak, Send Messages)
+- **No exposed ports** for the bridge container - it only makes outbound connections to Discord
 
 ## Troubleshooting
 
@@ -275,12 +275,12 @@ On native Linux Docker, these issues don't apply and you can simplify the config
 ### DTMF / PIN not recognized
 
 - Set DTMF Mode to **RFC 2833** in your VoIP.ms sub account settings
-- The PIN is entered during the "password" prompt — press digits then `#`
+- The PIN is entered during the "password" prompt - press digits then `#`
 
 ### Bot can't join voice channel
 
 - Ensure the bot has **Connect** and **Speak** permissions in the target voice channel
-- Discord now requires DAVE (end-to-end encryption) for voice — this project uses `@discordjs/voice` 1.0.0-dev with DAVE support via `@snazzah/davey`
+- Discord now requires DAVE (end-to-end encryption) for voice - this project uses `@discordjs/voice` 1.0.0-dev with DAVE support via `@snazzah/davey`
 - Check: `docker logs blake-bridge` for voice connection state changes
 
 ### Checking status
@@ -301,7 +301,7 @@ docker compose logs -f
 
 ## Alternative SIP Providers
 
-Any SIP trunk provider works — only the `.env` SIP variables and VoIP.ms-specific settings change:
+Any SIP trunk provider works - only the `.env` SIP variables and VoIP.ms-specific settings change:
 
 | Provider | DID Cost | Inbound/min | ~Monthly (5hr) |
 |----------|----------|-------------|-----------------|
