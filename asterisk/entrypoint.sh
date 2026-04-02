@@ -22,8 +22,8 @@ template_config() {
         -e "s|__MAC_MINI_LAN_IP__|${MAC_MINI_LAN_IP}|g" \
         -e "s|__PUBLIC_IP__|${PUBLIC_IP}|g" \
         -e "s|__BRIDGE_PIN__|${BRIDGE_PIN}|g" \
-        -e "s|__AUDIOSOCKET_UUID__|${AUDIOSOCKET_UUID}|g" \
-        -e "s|__AUDIOSOCKET_LISTEN_PORT__|${AUDIOSOCKET_LISTEN_PORT}|g" \
+        -e "s|__ARI_USERNAME__|${ARI_USERNAME}|g" \
+        -e "s|__ARI_PASSWORD__|${ARI_PASSWORD}|g" \
         "$src" > "$dest"
     echo "  Templated $(basename "$src")"
 }

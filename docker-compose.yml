@@ -12,6 +12,8 @@ services:
     volumes:
       - ./asterisk/config:/etc/asterisk/custom:ro
       - ./config/whitelist.txt:/etc/asterisk/whitelist.txt:ro
+    expose:
+      - "8088"
 
   bridge:
     build:
@@ -20,7 +22,5 @@ services:
     container_name: blake-bridge
     restart: unless-stopped
     env_file: .env
-    expose:
-      - "9092"
     depends_on:
       - asterisk

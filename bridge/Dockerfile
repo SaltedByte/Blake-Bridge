@@ -1,19 +1,27 @@
-FROM node:20-slim
+FROM golang:1.24-bookworm AS build
 
 RUN apt-get update && apt-get install -y \
-    python3 make g++ libopus-dev libsodium-dev \
+    pkg-config libopus-dev libopusfile-dev \
+    && rm -rf /var/lib/apt/lists/*
+
+WORKDIR /src
+
+COPY go.mod ./
+RUN go mod download
+
+COPY main.go ./
+RUN go mod tidy
+
+RUN CGO_ENABLED=1 GOOS=linux go build -o /out/blake-bridge ./main.go
+
+FROM debian:bookworm-slim
+
+RUN apt-get update && apt-get install -y \
+    ca-certificates libopus0 libopusfile0 \
     && rm -rf /var/lib/apt/lists/*
 
 WORKDIR /app
 
-COPY package*.json ./
-RUN npm ci
+COPY --from=build /out/blake-bridge /usr/local/bin/blake-bridge
 
-COPY tsconfig.json ./
-COPY src/ ./src/
-
-RUN npm run build
-
-EXPOSE 9092
-
-CMD ["node", "dist/index.js"]
+CMD ["blake-bridge"]

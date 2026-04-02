@@ -19,6 +19,10 @@ RUN cd /usr/src \
        --enable chan_audiosocket \
        --enable codec_ulaw \
        --enable codec_alaw \
+       --enable res_http_websocket \
+       --enable res_ari \
+       --enable res_ari_applications \
+       --enable res_stasis \
        --enable res_pjsip \
        --enable res_pjsip_session \
        --enable res_pjsip_registrar \
@@ -36,6 +40,7 @@ RUN chmod +x /entrypoint.sh
 
 EXPOSE 5060/udp
 EXPOSE 10000-10100/udp
+EXPOSE 8088
 
 ENTRYPOINT ["/entrypoint.sh"]
 CMD ["asterisk", "-fvvv"]
