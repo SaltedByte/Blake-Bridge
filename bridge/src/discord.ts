@@ -1,35 +1,31 @@
 import {
-  Client,
-  GatewayIntentBits,
-  TextChannel,
-} from 'discord.js';
-import {
-  joinVoiceChannel,
-  createAudioPlayer,
-  createAudioResource,
-  VoiceConnectionStatus,
-  VoiceConnection,
   AudioReceiveStream,
   EndBehaviorType,
-  entersState,
   StreamType,
+  VoiceConnection,
+  VoiceConnectionStatus,
+  createAudioPlayer,
+  createAudioResource,
+  entersState,
+  joinVoiceChannel,
 } from '@discordjs/voice';
-import { OpusEncoder } from '@discordjs/opus';
-import { PassThrough } from 'stream';
+import { Client, GatewayIntentBits, TextChannel } from 'discord.js';
+import { PassThrough } from 'node:stream';
 import { config } from './config.js';
 import { createLogger } from './logger.js';
+import opus from '@discordjs/opus';
 
 const log = createLogger('discord');
+const { OpusEncoder } = opus;
 
-export class DiscordManager {
-  private client: Client;
+export class DiscordBridge {
+  private readonly client: Client;
+  private readonly player = createAudioPlayer();
+  private readonly receiveDecoder = new OpusEncoder(48000, 2);
   private connection: VoiceConnection | null = null;
-  private player = createAudioPlayer();
   private audioStream: PassThrough | null = null;
-  private userStreams: Map<string, AudioReceiveStream> = new Map();
-  private opusDecoder = new OpusEncoder(48000, 2); // 48kHz stereo — Discord's native format
-  private onDiscordAudio: ((pcm: Buffer) => void) | null = null;
-  private ready = false;
+  private userStreams = new Map<string, AudioReceiveStream>();
+  private onAudioFromDiscord: ((pcm: Buffer) => void) | null = null;
 
   constructor() {
     this.client = new Client({
@@ -42,28 +38,23 @@ export class DiscordManager {
 
   async start(): Promise<void> {
     await this.client.login(config.discordBotToken);
-
     await new Promise<void>((resolve) => {
       this.client.once('ready', () => {
-        log.info(`Discord bot logged in as ${this.client.user?.tag}`);
-        this.ready = true;
+        log.info('Discord bot ready', { tag: this.client.user?.tag });
         resolve();
       });
     });
   }
 
   async joinVoice(onAudioFromDiscord: (pcm: Buffer) => void): Promise<void> {
-    this.onDiscordAudio = onAudioFromDiscord;
+    this.onAudioFromDiscord = onAudioFromDiscord;
 
-    // Ensure guild is in cache (fetch returns a partial, guilds.cache has the full object with voice adapter)
     const guild = this.client.guilds.cache.get(config.discordGuildId)
       ?? await this.client.guilds.fetch(config.discordGuildId);
 
-    log.info('Guild resolved', { guildId: guild.id, name: guild.name });
-
     this.connection = joinVoiceChannel({
-      channelId: config.discordVoiceChannelId,
       guildId: config.discordGuildId,
+      channelId: config.discordVoiceChannelId,
       adapterCreator: guild.voiceAdapterCreator,
       selfDeaf: false,
     });
@@ -73,11 +64,7 @@ export class DiscordManager {
     });
 
     this.connection.on('stateChange', (oldState, newState) => {
-      log.info('Voice connection state change', {
-        from: oldState.status,
-        to: newState.status,
-      });
-
+      log.info('Voice state changed', { from: oldState.status, to: newState.status });
       if (newState.status === VoiceConnectionStatus.Disconnected) {
         entersState(this.connection!, VoiceConnectionStatus.Connecting, 5_000).catch(() => {
           this.connection?.destroy();
@@ -85,110 +72,92 @@ export class DiscordManager {
       }
     });
 
-    try {
-      await entersState(this.connection, VoiceConnectionStatus.Ready, 30_000);
-      log.info('Joined Discord voice channel');
-    } catch {
-      log.error('Failed to join voice channel within 30s');
-      this.connection.destroy();
-      this.connection = null;
-      throw new Error('Voice connection timeout');
-    }
+    await entersState(this.connection, VoiceConnectionStatus.Ready, 30_000);
+    log.info('Joined Discord voice channel');
 
-    // Subscribe player to connection
     this.connection.subscribe(this.player);
 
-    // Create a continuous audio stream for sending to Discord
     this.audioStream = new PassThrough();
     const resource = createAudioResource(this.audioStream, {
-      inputType: StreamType.Raw, // signed 16-bit LE, 48kHz, stereo
+      inputType: StreamType.Raw,
     });
     this.player.play(resource);
 
-    // Listen for speaking users and subscribe to their audio
     this.connection.receiver.speaking.on('start', (userId) => {
-      if (this.userStreams.has(userId)) return;
+      if (this.userStreams.has(userId)) {
+        return;
+      }
 
       const stream = this.connection!.receiver.subscribe(userId, {
         end: { behavior: EndBehaviorType.Manual },
       });
 
       this.userStreams.set(userId, stream);
-      log.info('Subscribed to user audio', { userId });
+      log.info('Subscribed to Discord user', { userId });
 
       stream.on('data', (chunk: Buffer) => {
-        // Discord receiver emits raw Opus packets — decode to 48kHz stereo s16le PCM
-        if (this.onDiscordAudio) {
-          try {
-            const pcm = this.opusDecoder.decode(chunk);
-            this.onDiscordAudio(pcm);
-          } catch (err) {
-            // Occasional decode errors are normal (silence packets, etc.)
-          }
+        if (!this.onAudioFromDiscord) {
+          return;
+        }
+
+        try {
+          const pcm = this.receiveDecoder.decode(chunk);
+          this.onAudioFromDiscord(pcm);
+        } catch {
+          // Decode failures are expected around silence and packet loss.
         }
       });
 
       stream.on('end', () => {
         this.userStreams.delete(userId);
-        log.info('User audio stream ended', { userId });
       });
     });
 
-    await this.sendNotification(':telephone_receiver: **Phone connected** — caller has joined the voice channel.');
+    await this.sendNotification(':telephone_receiver: **Phone connected** - caller joined the voice bridge.');
   }
 
-  /**
-   * Send PCM audio data to Discord voice channel.
-   * Expects signed 16-bit LE, 48kHz, stereo.
-   */
-  sendAudio(pcmData: Buffer): void {
+  sendAudio(frame: Buffer): void {
     if (this.audioStream && !this.audioStream.destroyed) {
-      this.audioStream.write(pcmData);
+      this.audioStream.write(frame);
     }
   }
 
   async leaveVoice(): Promise<void> {
-    // Clean up user streams
-    for (const [userId, stream] of this.userStreams) {
+    for (const stream of this.userStreams.values()) {
       stream.destroy();
     }
     this.userStreams.clear();
 
-    // Stop player
     this.player.stop();
 
-    // Close audio stream
     if (this.audioStream) {
       this.audioStream.end();
       this.audioStream = null;
     }
 
-    // Destroy voice connection
     if (this.connection) {
       this.connection.destroy();
       this.connection = null;
     }
 
-    this.onDiscordAudio = null;
-
+    this.onAudioFromDiscord = null;
     log.info('Left Discord voice channel');
-    await this.sendNotification(':telephone: **Phone disconnected** — caller has left the voice channel.');
-  }
-
-  private async sendNotification(message: string): Promise<void> {
-    try {
-      const channel = await this.client.channels.fetch(config.discordTextChannelId);
-      if (channel && channel instanceof TextChannel) {
-        await channel.send(message);
-      }
-    } catch (err) {
-      log.error('Failed to send notification', { error: (err as Error).message });
-    }
+    await this.sendNotification(':telephone: **Phone disconnected** - caller left the voice bridge.');
   }
 
   async shutdown(): Promise<void> {
     await this.leaveVoice();
     this.client.destroy();
-    log.info('Discord client shut down');
+  }
+
+  private async sendNotification(message: string): Promise<void> {
+    try {
+      const channel = await this.client.channels.fetch(config.discordTextChannelId);
+      if (channel instanceof TextChannel) {
+        await channel.send(message);
+      }
+    } catch (error) {
+      log.error('Failed to send Discord notification', { error: (error as Error).message });
+    }
   }
 }

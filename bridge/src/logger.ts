@@ -1,30 +1,27 @@
 type LogLevel = 'info' | 'warn' | 'error' | 'debug';
 
-function timestamp(): string {
-  return new Date().toISOString();
-}
-
-function log(level: LogLevel, component: string, message: string, data?: Record<string, unknown>): void {
+function write(level: LogLevel, component: string, message: string, data?: Record<string, unknown>): void {
   const entry = {
-    time: timestamp(),
+    time: new Date().toISOString(),
     level,
     component,
     message,
-    ...(data && { data }),
+    ...(data ? { data } : {}),
   };
-  const output = JSON.stringify(entry);
+
+  const line = JSON.stringify(entry);
   if (level === 'error') {
-    console.error(output);
+    console.error(line);
   } else {
-    console.log(output);
+    console.log(line);
   }
 }
 
 export function createLogger(component: string) {
   return {
-    info: (msg: string, data?: Record<string, unknown>) => log('info', component, msg, data),
-    warn: (msg: string, data?: Record<string, unknown>) => log('warn', component, msg, data),
-    error: (msg: string, data?: Record<string, unknown>) => log('error', component, msg, data),
-    debug: (msg: string, data?: Record<string, unknown>) => log('debug', component, msg, data),
+    info: (message: string, data?: Record<string, unknown>) => write('info', component, message, data),
+    warn: (message: string, data?: Record<string, unknown>) => write('warn', component, message, data),
+    error: (message: string, data?: Record<string, unknown>) => write('error', component, message, data),
+    debug: (message: string, data?: Record<string, unknown>) => write('debug', component, message, data),
   };
 }

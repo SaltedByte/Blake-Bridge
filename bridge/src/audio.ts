@@ -1,98 +1,112 @@
-import { createLogger } from './logger.js';
-
-const log = createLogger('audio');
-
-// Discord: 48kHz, stereo, signed 16-bit LE
-// AudioSocket: 8kHz, mono, signed 16-bit LE (G.711 ulaw transcoded to slin by Asterisk)
-// Discord frame: 20ms = 960 samples @ 48kHz = 3840 bytes (stereo s16le)
-// AudioSocket frame: 20ms = 160 samples @ 8kHz = 320 bytes (mono s16le)
-
-const DISCORD_SAMPLE_RATE = 48000;
 const DISCORD_CHANNELS = 2;
-const DISCORD_FRAME_SAMPLES = 960; // 20ms at 48kHz
-const DISCORD_FRAME_SIZE = DISCORD_FRAME_SAMPLES * DISCORD_CHANNELS * 2; // 3840 bytes
+const RATIO = 6;
 
-const AUDIOSOCKET_SAMPLE_RATE = 8000;
-const AUDIOSOCKET_FRAME_SAMPLES = 160; // 20ms at 8kHz
-const AUDIOSOCKET_FRAME_SIZE = AUDIOSOCKET_FRAME_SAMPLES * 2; // 320 bytes (mono)
+const MU_LAW_DECODE_TABLE = new Int16Array(256);
 
-const RATIO = DISCORD_SAMPLE_RATE / AUDIOSOCKET_SAMPLE_RATE; // 6
-
-/**
- * Downsample 48kHz stereo PCM to 8kHz mono PCM.
- */
-export function discordPcmToAudiosocket(input: Buffer): Buffer {
-  const inputSamples = input.length / (2 * DISCORD_CHANNELS);
-  const outputSamples = Math.floor(inputSamples / RATIO);
-  const output = Buffer.alloc(outputSamples * 2);
-
-  for (let i = 0; i < outputSamples; i++) {
-    const srcIdx = Math.floor(i * RATIO);
-    const left = input.readInt16LE(srcIdx * 4);
-    const right = input.readInt16LE(srcIdx * 4 + 2);
-    const mono = Math.round((left + right) / 2);
-    output.writeInt16LE(clampInt16(mono), i * 2);
-  }
-
-  return output;
+for (let i = 0; i < 256; i++) {
+  MU_LAW_DECODE_TABLE[i] = decodeMuLawSample(i);
 }
 
-/**
- * Upsample 8kHz mono PCM to 48kHz stereo PCM.
- * Uses linear interpolation for smoother upsampling.
- */
-export function audiosocketPcmToDiscord(input: Buffer): Buffer {
-  const inputSamples = input.length / 2;
-  const outputSamples = inputSamples * RATIO;
-  const output = Buffer.alloc(outputSamples * 2 * DISCORD_CHANNELS);
+export const PHONE_FRAME_SAMPLES = 160;
+export const DISCORD_FRAME_SAMPLES = 960;
+export const DISCORD_FRAME_BYTES = DISCORD_FRAME_SAMPLES * DISCORD_CHANNELS * 2;
 
-  for (let i = 0; i < inputSamples; i++) {
-    const sample = input.readInt16LE(i * 2);
-    const nextSample = (i + 1 < inputSamples) ? input.readInt16LE((i + 1) * 2) : sample;
-
-    for (let j = 0; j < RATIO; j++) {
-      // Linear interpolation between current and next sample
-      const t = j / RATIO;
-      const interpolated = Math.round(sample + (nextSample - sample) * t);
-      const outIdx = (i * RATIO + j) * 4;
-      output.writeInt16LE(clampInt16(interpolated), outIdx);     // left
-      output.writeInt16LE(clampInt16(interpolated), outIdx + 2); // right
-    }
-  }
-
-  return output;
-}
-
-/**
- * Buffers incoming PCM data and emits complete frames of the target size.
- */
 export class FrameBuffer {
-  private buffer: Buffer = Buffer.alloc(0);
-  private frameSize: number;
+  private buffer = Buffer.alloc(0);
 
-  constructor(frameSize: number) {
-    this.frameSize = frameSize;
-  }
+  constructor(private readonly frameSize: number) {}
 
-  /** Push data in, get complete frames out */
   push(data: Buffer): Buffer[] {
     this.buffer = Buffer.concat([this.buffer, data]);
-    const frames: Buffer[] = [];
-
+    const out: Buffer[] = [];
     while (this.buffer.length >= this.frameSize) {
-      frames.push(this.buffer.subarray(0, this.frameSize));
+      out.push(this.buffer.subarray(0, this.frameSize));
       this.buffer = this.buffer.subarray(this.frameSize);
     }
-
-    return frames;
-  }
-
-  clear(): void {
-    this.buffer = Buffer.alloc(0);
+    return out;
   }
 }
 
-export { DISCORD_FRAME_SIZE, AUDIOSOCKET_FRAME_SIZE };
+export function ulawToPcm16(payload: Buffer): Int16Array {
+  const pcm = new Int16Array(payload.length);
+  for (let i = 0; i < payload.length; i++) {
+    pcm[i] = MU_LAW_DECODE_TABLE[payload[i]];
+  }
+  return pcm;
+}
+
+export function pcm16ToUlaw(samples: Int16Array): Buffer {
+  const out = Buffer.alloc(samples.length);
+  for (let i = 0; i < samples.length; i++) {
+    out[i] = encodeMuLawSample(samples[i]);
+  }
+  return out;
+}
+
+export function upsamplePhoneToDiscord(input: Int16Array): Buffer {
+  const output = Buffer.alloc(input.length * RATIO * DISCORD_CHANNELS * 2);
+
+  for (let i = 0; i < input.length; i++) {
+    const current = input[i];
+    const next = i + 1 < input.length ? input[i + 1] : current;
+
+    for (let j = 0; j < RATIO; j++) {
+      const t = j / RATIO;
+      const sample = clampInt16(Math.round(current + (next - current) * t));
+      const offset = (i * RATIO + j) * 4;
+      output.writeInt16LE(sample, offset);
+      output.writeInt16LE(sample, offset + 2);
+    }
+  }
+
+  return output;
+}
+
+export function downsampleDiscordToPhone(input: Buffer): Int16Array {
+  const frames = Math.floor(input.length / 4);
+  const output = new Int16Array(Math.floor(frames / RATIO));
+
+  for (let i = 0; i < output.length; i++) {
+    const src = i * RATIO;
+    const left = input.readInt16LE(src * 4);
+    const right = input.readInt16LE(src * 4 + 2);
+    output[i] = clampInt16(Math.round((left + right) / 2));
+  }
+
+  return output;
+}
+
+function decodeMuLawSample(value: number): number {
+  value = ~value & 0xff;
+  const sign = value & 0x80;
+  const exponent = (value >> 4) & 0x07;
+  const mantissa = value & 0x0f;
+  let sample = ((mantissa << 3) + 0x84) << exponent;
+  sample -= 0x84;
+  return sign ? -sample : sample;
+}
+
+function encodeMuLawSample(sample: number): number {
+  const BIAS = 0x84;
+  const CLIP = 32635;
+
+  let pcm = Math.max(-CLIP, Math.min(CLIP, sample));
+  let sign = 0;
+  if (pcm < 0) {
+    sign = 0x80;
+    pcm = -pcm;
+  }
+
+  pcm += BIAS;
+
+  let exponent = 7;
+  for (let expMask = 0x4000; (pcm & expMask) === 0 && exponent > 0; exponent--, expMask >>= 1) {
+    // Walk down until we find the segment.
+  }
+
+  const mantissa = (pcm >> (exponent + 3)) & 0x0f;
+  return ~(sign | (exponent << 4) | mantissa) & 0xff;
+}
 
 function clampInt16(value: number): number {
   return Math.max(-32768, Math.min(32767, value));
